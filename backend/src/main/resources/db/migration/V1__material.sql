@@ -1,0 +1,24 @@
+create table policy(id int primary key, levels int not null, digest date);
+insert into policy values(1,2,null);
+create table department(id int auto_increment primary key, dept varchar(40) unique not null, quota bigint not null,revision int default 1);
+insert into department(dept,quota) values('行政部',0);
+create table account(id int auto_increment primary key,login varchar(32) not null unique,label varchar(48),passhash varchar(90),kind varchar(16),dept varchar(40) default '行政部',rights_list varchar(100) default '',enabled int default 1,revision int default 1,created datetime);
+create table audit(id int auto_increment primary key,actor varchar(40),event varchar(40),target varchar(200),result varchar(16),created datetime);
+create table notice(id int auto_increment primary key,who int,content varchar(240),created datetime);
+create table supplier(id int auto_increment primary key,vendor varchar(60) unique,contact varchar(80),revision int default 1);
+create table item(id int auto_increment primary key,title varchar(60) not null unique,barcode varchar(48) not null unique,unit varchar(10),category varchar(50),spec varchar(50),shade varchar(20),cost bigint,price bigint,safety int,ceiling int,vendor varchar(60),revision int default 1,created datetime);
+create table purchase(id int auto_increment primary key,item int references item(id),warehouse varchar(30),vendor varchar(60),qty int,received int default 0,state varchar(16),actor varchar(32),created datetime,revision int default 1);
+create table lot(id int auto_increment primary key,item int references item(id),warehouse varchar(30),batch varchar(40),made date,expiry date,vendor varchar(60),cost bigint,qty int not null check(qty>=0),created datetime,index(item,warehouse,expiry));
+create table receipt(id int auto_increment primary key,lot int references lot(id),purchase int,qty int,returned int default 0,actor varchar(32),state varchar(12),revision int default 1,created datetime);
+create table request_form(id int auto_increment primary key,applicant int,person varchar(48),dept varchar(40),item int references item(id),warehouse varchar(30),qty int,memo varchar(160),state varchar(16),first_by varchar(32),final_by varchar(32),reason varchar(160),amount bigint,created datetime,updated datetime,revision int default 1);
+create table dispatch(id int auto_increment primary key,item int references item(id),warehouse varchar(30),dest varchar(30),dept varchar(40),person varchar(48),qty int,amount bigint,state varchar(16),category_type varchar(16),memo varchar(160),form_id int unique,actor varchar(32),created datetime,revision int default 1);
+create table ledger(id int auto_increment primary key,lot int references lot(id),delta int,balance int,amount bigint,state varchar(16),link_id int,actor varchar(32),created datetime,index(created),index(lot));
+create table task(id int auto_increment primary key,warehouse varchar(30),scope_name varchar(50),mode varchar(10),state varchar(16),actor varchar(32),created datetime,checked_by varchar(32),revision int default 1);
+create table tally(id int auto_increment primary key,task int references task(id),item int references item(id),book bigint,actual int,actor varchar(32),revision int default 1,checkpoint int,unique(task,item));
+create table payment(id int auto_increment primary key,vendor varchar(60),amount bigint,ref varchar(64) unique,actor varchar(32),created datetime);
+create table snapshot(id int auto_increment primary key,period char(7),item int,warehouse varchar(30),qty bigint,amount bigint,actor varchar(32),unique(period,item,warehouse));
+create table submission(ref varchar(80) primary key,actor varchar(32),created datetime);
+create view stock as select i.id item,w.warehouse,coalesce(sum(l.qty),0) qty,coalesce(sum(if(l.expiry is null or l.expiry>=date(utc_timestamp()+interval 8 hour),l.qty,0)),0) usable,coalesce((select sum(p.qty-p.received) from purchase p where p.warehouse=w.warehouse and p.item=i.id and p.state in ('在途','部分到货')),0) transit from item i cross join (select '主仓' warehouse union all select '分仓') w left join lot l on l.item=i.id and l.warehouse=w.warehouse group by i.id,w.warehouse;
+create view warnings as select i.id,i.title,i.barcode,s.warehouse,if(s.qty<=i.safety,'低库存','超库存') state,s.qty,null batch,null expiry from stock s join item i on i.id=s.item where s.qty<=i.safety or (i.ceiling>0 and s.qty>i.ceiling)
+union all select l.id,i.title,i.barcode,l.warehouse,if(l.expiry<date(utc_timestamp()+interval 8 hour),'已过期','临期'),l.qty,l.batch,l.expiry from lot l join item i on i.id=l.item where l.qty>0 and l.expiry<=date(utc_timestamp()+interval 8 hour)+interval 30 day;
+create table item_photo(item int primary key, photo mediumtext not null);
